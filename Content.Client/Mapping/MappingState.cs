@@ -77,6 +77,7 @@ public sealed partial class MappingState : GameplayStateBase
     private MappingPrototype _favourites = default!;
     // Starlight end
 
+    private MappingCameraPanSystem _pan = default!; // Starlight: middle-mouse drag of the view
     private bool _eraserRemovesTiles; // Starlight: whether the active eraser is the Delete tool's
     private MappingSelectionTool _selection = default!; // Starlight: the Select tool
 
@@ -130,6 +131,7 @@ public sealed partial class MappingState : GameplayStateBase
         context.AddFunction(ContentKeyFunctions.MappingOpenContextMenu);
         context.AddFunction(MappingKeyFunctions.MappingToggleSelect); // Starlight
         context.AddFunction(MappingKeyFunctions.MappingSelect); // Starlight
+        context.AddFunction(MappingKeyFunctions.MappingPanCamera); // Starlight
 
         Screen.DecalSystem = _decal;
         Screen.Prototypes.SearchBar.OnTextChanged += OnSearch;
@@ -164,6 +166,8 @@ public sealed partial class MappingState : GameplayStateBase
             // Starlight end
             // Starlight: runs just before the placement manager finishes a Ctrl+drag erase, to clear the tiles too
             .BindBefore(EngineKeyFunctions.EditorPlaceObject, new PointerInputCmdHandler(HandleEraseRectTiles, outsidePrediction: true), typeof(PlacementManager))
+            // Starlight: middle-mouse drag moves the view
+            .Bind(MappingKeyFunctions.MappingPanCamera, new PointerStateInputCmdHandler(HandlePanDown, HandlePanUp, outsidePrediction: true))
             .Register<MappingState>();
 
         _overlays.AddOverlay(new MappingOverlay(this));
@@ -247,6 +251,8 @@ public sealed partial class MappingState : GameplayStateBase
         context.RemoveFunction(ContentKeyFunctions.MappingOpenContextMenu);
         context.RemoveFunction(MappingKeyFunctions.MappingToggleSelect); // Starlight
         context.RemoveFunction(MappingKeyFunctions.MappingSelect); // Starlight
+        context.RemoveFunction(MappingKeyFunctions.MappingPanCamera); // Starlight
+        _pan.Cancel(); // Starlight
 
         _overlays.RemoveOverlay<MappingOverlay>();
         _overlays.RemoveOverlay<MappingSelectionOverlay>(); // Starlight
@@ -265,6 +271,7 @@ public sealed partial class MappingState : GameplayStateBase
         _entityMenuController = UserInterfaceManager.GetUIController<EntityMenuUIController>();
 
         _contentEye = _entityManager.System<ContentEyeSystem>(); // Starlight
+        _pan = _entityManager.System<MappingCameraPanSystem>(); // Starlight
         _decal = _entityManager.System<DecalPlacementSystem>();
         _map = _entityManager.System<SharedMapSystem>();
         _sprite = _entityManager.System<SpriteSystem>();
@@ -918,6 +925,30 @@ public sealed partial class MappingState : GameplayStateBase
         State = CursorState.None;
         DisableEraser();
     }
+
+    // Starlight begin: middle-mouse drag moves the view
+    private bool HandlePanDown(ICommonSession? session, EntityCoordinates coords, EntityUid uid)
+    {
+        _pan.StartDrag();
+        return true;
+    }
+
+    private bool HandlePanUp(ICommonSession? session, EntityCoordinates coords, EntityUid uid)
+    {
+        // The middle button also rotates what's being placed. That binding never sees the press, so a click that
+        // didn't drag rotates here instead: the Select tool's picked-up selection, or else what's being placed.
+        if (_pan.EndDrag())
+            return true;
+
+        if (State == CursorState.Select && _selection.Rotate())
+            return true;
+
+        if (_placement is PlacementManager { IsActive: true, Eraser: false } placement)
+            placement.Rotate();
+
+        return true;
+    }
+    // Starlight end
 
     // Starlight begin: the Delete tool's Ctrl+drag rectangle also removes tiles
     /// <summary>

@@ -55,6 +55,12 @@ public sealed partial class MappingSelectionTool
     /// <summary>While moving, how many tiles the selection has been moved from where it was picked up.</summary>
     public Vector2i Offset { get; private set; }
 
+    /// <summary>The tile the selection was picked up by. It stays under the cursor, and the selection turns around it.</summary>
+    public Vector2i Pivot => _grab;
+
+    /// <summary>While moving, how many clockwise quarter turns the selection has been turned (0 to 3).</summary>
+    public int Turns { get; private set; }
+
     public bool TooLarge
     {
         get
@@ -83,10 +89,10 @@ public sealed partial class MappingSelectionTool
                 break;
             case SelectionPhase.Moving:
                 Update(mouse);
-                if (Offset != Vector2i.Zero && !TooLarge && _entities.EntityExists(Grid))
+                if ((Offset != Vector2i.Zero || Turns != 0) && !TooLarge && _entities.EntityExists(Grid))
                 {
                     _network.SendSystemNetworkMessage(
-                        new MappingMoveSelectionEvent(_entities.GetNetEntity(Grid), Min, Max, Offset));
+                        new MappingMoveSelectionEvent(_entities.GetNetEntity(Grid), Min, Max, Offset, Pivot, Turns));
                 }
 
                 Reset();
@@ -103,7 +109,18 @@ public sealed partial class MappingSelectionTool
         Collect();
         _grab = _end;
         Offset = Vector2i.Zero;
+        Turns = 0;
         Phase = SelectionPhase.Moving;
+    }
+
+    /// <summary>Turns the selection a quarter turn clockwise. Returns false if nothing is picked up.</summary>
+    public bool Rotate()
+    {
+        if (Phase != SelectionPhase.Moving)
+            return false;
+
+        Turns = MappingSelectionTransform.Normalize(Turns + 1);
+        return true;
     }
 
     /// <summary>Follows the cursor: resizes the rectangle while dragging, moves the selection while moving.</summary>
@@ -143,6 +160,7 @@ public sealed partial class MappingSelectionTool
     {
         Phase = SelectionPhase.Idle;
         Offset = Vector2i.Zero;
+        Turns = 0;
         Tiles.Clear();
         Entities.Clear();
         Decals.Clear();

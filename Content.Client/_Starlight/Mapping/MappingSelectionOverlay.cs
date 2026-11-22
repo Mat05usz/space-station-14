@@ -1,4 +1,5 @@
 using System.Numerics;
+using Content.Shared._Starlight.Mapping;
 using Content.Shared.Decals;
 using Content.Shared.Maps;
 using Robust.Client.GameObjects;
@@ -80,16 +81,25 @@ public sealed partial class MappingSelectionOverlay : Robust.Client.Graphics.Ove
             return;
         }
 
-        var shift = (Vector2) _tool.Offset * tileSize;
+        var offset = _tool.Offset;
+        var pivot = _tool.Pivot;
+        var turns = _tool.Turns;
+        var turnAngle = MappingSelectionTransform.TurnAngle(turns);
         handle.DrawRect(bounds, VacatedFill);
 
         foreach (var (indices, tile) in _tool.Tiles)
-            DrawTile(handle, tile, (Vector2) (indices + _tool.Offset) * tileSize, tileSize);
+        {
+            var destination = MappingSelectionTransform.Tile(indices, pivot, turns, offset);
+            DrawTile(handle, tile, (Vector2) destination * tileSize, tileSize, turnAngle);
+        }
 
         foreach (var decal in _tool.Decals)
         {
-            if (DecalTexture(decal.Id) is { } texture)
-                handle.DrawTexture(texture, decal.Coordinates + shift, decal.Angle, decal.Color);
+            if (DecalTexture(decal.Id) is not { } texture)
+                continue;
+
+            var centre = MappingSelectionTransform.Point(decal.Coordinates + new Vector2(0.5f), pivot, turns, offset, tileSize);
+            handle.DrawTexture(texture, centre - new Vector2(0.5f), decal.Angle + turnAngle, decal.Color);
         }
 
         handle.SetTransform(Matrix3x2.Identity);
@@ -103,16 +113,19 @@ public sealed partial class MappingSelectionOverlay : Robust.Client.Graphics.Ove
                 continue;
             }
 
-            var worldPosition = Vector2.Transform(xform.LocalPosition + shift, gridMatrix);
-            _sprite.RenderSprite((uid, sprite), handle, eyeRotation, gridRotation + xform.LocalRotation, worldPosition);
+            var local = MappingSelectionTransform.Point(xform.LocalPosition, pivot, turns, offset, tileSize);
+            var worldPosition = Vector2.Transform(local, gridMatrix);
+            _sprite.RenderSprite((uid, sprite), handle, eyeRotation,
+                gridRotation + xform.LocalRotation + turnAngle, worldPosition);
         }
 
+        var (min, max) = MappingSelectionTransform.Bounds(_tool.Min, _tool.Max, pivot, turns, offset);
         handle.SetTransform(gridMatrix);
-        handle.DrawRect(bounds.Translated(shift), outline, filled: false);
+        handle.DrawRect(new Box2((Vector2) min * tileSize, (Vector2) (max + Vector2i.One) * tileSize), outline, filled: false);
         handle.SetTransform(Matrix3x2.Identity);
     }
 
-    private void DrawTile(DrawingHandleWorld handle, Tile tile, Vector2 corner, float tileSize)
+    private void DrawTile(DrawingHandleWorld handle, Tile tile, Vector2 corner, float tileSize, Angle turnAngle)
     {
         if (!_tileTextures.TryGetValue(tile.TypeId, out var texture))
         {
@@ -126,10 +139,16 @@ public sealed partial class MappingSelectionOverlay : Robust.Client.Graphics.Ove
         if (texture == null)
             return;
 
-        // Tile textures are a strip of square variants.
+        // Tile textures are a strip of square variants. Turnable tiles keep their own turn (each step is an
+        // anticlockwise quarter turn) on top of the selection's; mirroring isn't previewed.
         var size = texture.Height;
         var variant = tile.Variant < texture.Width / size ? tile.Variant : 0;
-        handle.DrawTextureRectRegion(texture, new Box2(corner, corner + new Vector2(tileSize)), TileTint,
+        var angle = turnAngle;
+        if (_tileDefinitions[tile.TypeId].AllowRotationMirror)
+            angle += Angle.FromDegrees(90 * (tile.RotationMirroring % 4));
+
+        var box = new Box2(corner, corner + new Vector2(tileSize));
+        handle.DrawTextureRectRegion(texture, new Box2Rotated(box, angle, box.Center), TileTint,
             new UIBox2(variant * size, 0, (variant + 1) * size, size));
     }
 

@@ -12,4 +12,4 @@ cmd-mergetouching-done = Merged {$count ->
        *[other] {$count} grids
     } into grid {$grid}.
 
-mapping-select-tooltip = Select and move (7). Drag over an area, release, then left-click where it should go. Right-click cancels.
+mapping-select-tooltip = Select and move (7). Drag over an area, release, then left-click where it should go. Middle-click turns it clockwise; right-click cancels.

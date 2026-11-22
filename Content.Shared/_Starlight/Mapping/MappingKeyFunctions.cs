@@ -13,4 +13,7 @@ public static class MappingKeyFunctions
 
     /// <summary>Drags out a selection, then places it, while the Select tool is on.</summary>
     public static readonly BoundKeyFunction MappingSelect = "MappingSelect";
+
+    /// <summary>Drags the view around while held.</summary>
+    public static readonly BoundKeyFunction MappingPanCamera = "MappingPanCamera";
 }

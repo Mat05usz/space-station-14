@@ -4,7 +4,8 @@ namespace Content.Shared._Starlight.Mapping;
 
 /// <summary>
 /// Sent by the mapping editor's Select tool: moves everything in a rectangle of tiles on one grid (tiles, the
-/// entities parented to the grid there, and decals) by a whole number of tiles.
+/// entities parented to the grid there, and decals), turning it in quarter turns and shifting it by whole tiles.
+/// See <see cref="MappingSelectionTransform"/>.
 /// </summary>
 [Serializable, NetSerializable]
 public sealed class MappingMoveSelectionEvent : EntityEventArgs
@@ -23,11 +24,19 @@ public sealed class MappingMoveSelectionEvent : EntityEventArgs
     /// <summary>How far to move the selection, in tiles.</summary>
     public Vector2i Offset;
 
-    public MappingMoveSelectionEvent(NetEntity grid, Vector2i min, Vector2i max, Vector2i offset)
+    /// <summary>The tile the selection turns around. Inside the selection.</summary>
+    public Vector2i Pivot;
+
+    /// <summary>How many clockwise quarter turns to turn the selection.</summary>
+    public int Turns;
+
+    public MappingMoveSelectionEvent(NetEntity grid, Vector2i min, Vector2i max, Vector2i offset, Vector2i pivot, int turns)
     {
         Grid = grid;
         Min = min;
         Max = max;
         Offset = offset;
+        Pivot = pivot;
+        Turns = turns;
     }
 }

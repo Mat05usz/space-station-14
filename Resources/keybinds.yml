@@ -674,4 +674,9 @@ binds:
   type: State
   key: MouseLeft
   canFocus: true
+- function: MappingPanCamera
+  type: State
+  key: MouseMiddle
+  canFocus: true
+  priority: 5 # Before EditorRotateObject; a click without dragging still rotates.
 # Starlight-end
