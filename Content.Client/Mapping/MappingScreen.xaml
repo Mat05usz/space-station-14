@@ -5,6 +5,7 @@
     xmlns:hotbar="clr-namespace:Content.Client.UserInterface.Systems.Hotbar.Widgets"
     xmlns:graphics="clr-namespace:Robust.Client.Graphics;assembly=Robust.Client"
     xmlns:mapping="clr-namespace:Content.Client.Mapping"
+    xmlns:starlight="clr-namespace:Content.Client._Starlight.Mapping"
     VerticalExpand="False"
     VerticalAlignment="Bottom"
     HorizontalAlignment="Center">
@@ -57,7 +58,8 @@
             </BoxContainer>
             <widgets:ChatBox Visible="False" />
         </BoxContainer>
-        <LayoutContainer Name="ViewportContainer" HorizontalExpand="True" VerticalExpand="True">
+        <!-- Starlight edit: was LayoutContainer; reports scroll-wheel input for zooming -->
+        <starlight:MappingViewportContainer Name="ViewportContainer" Access="Public" HorizontalExpand="True" VerticalExpand="True">
             <controls:MainViewport Name="MainViewport"/>
             <hotbar:HotbarGui Name="Hotbar" />
             <PanelContainer Name="Actions" VerticalExpand="True" HorizontalExpand="True"
@@ -78,9 +80,12 @@
                                                   ToolTip="Pick (Hold 5)" />
                     <mapping:MappingActionsButton Name="Delete" Access="Public"
                                                   ToolTip="Delete (Hold 6)" />
+                    <!-- Starlight: the Select tool -->
+                    <mapping:MappingActionsButton Name="Select" Access="Public"
+                                                  ToolTip="{Loc mapping-select-tooltip}" />
                     <mapping:MappingActionsButton Name="Flip" Access="Public" ToggleMode="False"/>
                 </BoxContainer>
             </PanelContainer>
-        </LayoutContainer>
+        </starlight:MappingViewportContainer>
     </SplitContainer>
 </mapping:MappingScreen>

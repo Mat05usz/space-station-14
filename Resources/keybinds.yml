@@ -667,4 +667,11 @@ binds:
   type: State
   key: MouseRight
   canFocus: true
+- function: MappingToggleSelect
+  type: State
+  key: Num7
+- function: MappingSelect
+  type: State
+  key: MouseLeft
+  canFocus: true
 # Starlight-end

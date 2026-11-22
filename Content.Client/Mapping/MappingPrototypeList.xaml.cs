@@ -5,6 +5,7 @@ using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.UserInterface.CustomControls;
 using Robust.Client.UserInterface.XAML;
+using Robust.Shared.Input; // Starlight
 using Robust.Shared.Prototypes;
 using static Robust.Client.UserInterface.Controls.BaseButton;
 
@@ -22,6 +23,7 @@ public sealed partial class MappingPrototypeList : Control
     public Action<IPrototype, List<Texture>>? GetPrototypeData;
     public event Action<MappingSpawnButton, IPrototype?>? SelectionChanged;
     public event Action<MappingSpawnButton, ButtonToggledEventArgs>? CollapseToggled;
+    public event Action<MappingSpawnButton, IPrototype>? RightClicked; // Starlight
 
     public MappingPrototypeList()
     {
@@ -81,6 +83,20 @@ public sealed partial class MappingPrototypeList : Control
         list.AddChild(button);
 
         button.Button.OnToggled += _ => SelectionChanged?.Invoke(button, prototype);
+
+        // Starlight begin: right-click adds to or removes from Favourites
+        if (prototype != null)
+        {
+            button.Button.OnKeyBindDown += args =>
+            {
+                if (args.Function != EngineKeyFunctions.UIRightClick)
+                    return;
+
+                RightClicked?.Invoke(button, prototype);
+                args.Handle();
+            };
+        }
+        // Starlight end
 
         if (includeChildren && mapping.Children?.Count > 0)
         {
