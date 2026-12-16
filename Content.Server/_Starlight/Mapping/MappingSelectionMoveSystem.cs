@@ -106,6 +106,23 @@ public sealed partial class MappingSelectionMoveSystem : EntitySystem
         // entity that's still waiting to move turns to space.
         var destinations = LayTiles(grid, tiles, pivot, turns, offset);
 
+        // Anchored entities are unanchored, moved, then anchored again. Reanchoring tells systems that it's temporary,
+        // so cables, for one, don't take it as being cut. All of them are unanchored before any is anchored again, so
+        // pipes that mustn't overlap don't meet ones that are still waiting to move.
+        var anchored = new HashSet<EntityUid>();
+        foreach (var uid in entities)
+        {
+            if (TerminatingOrDeleted(uid))
+                continue;
+
+            var xform = Transform(uid);
+            if (!xform.Anchored)
+                continue;
+
+            _xform.Unanchor(uid, xform, setPhysics: false, reanchoring: true);
+            anchored.Add(uid);
+        }
+
         foreach (var uid in entities)
         {
             if (TerminatingOrDeleted(uid))
@@ -116,13 +133,9 @@ public sealed partial class MappingSelectionMoveSystem : EntitySystem
             var coordinates = new EntityCoordinates(grid, position);
             var rotation = xform.LocalRotation + turnAngle;
 
-            if (!xform.Anchored)
-            {
-                _xform.SetCoordinates(uid, xform, coordinates, rotation);
-                continue;
-            }
-
-            MoveAnchored((uid, xform), grid, coordinates, rotation);
+            _xform.SetCoordinates(uid, xform, coordinates, rotation);
+            if (anchored.Contains(uid))
+                _xform.AnchorEntity((uid, xform), grid, _maps.TileIndicesFor(grid, grid.Comp, coordinates));
         }
 
         // Then clear the tiles the selection left behind, but on a later tick. A client applies a tick's tile changes
@@ -331,38 +344,6 @@ public sealed partial class MappingSelectionMoveSystem : EntitySystem
             if (!placed.Contains(orphan))
                 QueueDel(orphan);
         }
-    }
-
-    /// <summary>
-    /// Moves an anchored entity to another tile of the same grid without unanchoring it. Moving it the usual way
-    /// unanchors it first, and some entities don't survive that: a cable takes it as being cut, drops a coil and
-    /// deletes itself. So this moves its grid cell directly, as the engine does when it re-anchors, and raises
-    /// <see cref="ReAnchorEvent"/> so cables and pipes reconnect.
-    /// </summary>
-    private void MoveAnchored(Entity<TransformComponent> entity, Entity<MapGridComponent> grid,
-        EntityCoordinates coordinates, Angle rotation)
-    {
-        var (uid, xform) = entity;
-        var from = _maps.TileIndicesFor(grid, grid.Comp, xform.Coordinates);
-        var to = _maps.TileIndicesFor(grid, grid.Comp, coordinates);
-
-        _maps.RemoveFromSnapGridCell(grid, grid.Comp, from, uid);
-        if (!_maps.AddToSnapGridCell(grid, grid.Comp, to, uid))
-        {
-            // No floor there to anchor to; leave it where it was.
-            _maps.AddToSnapGridCell(grid, grid.Comp, from, uid);
-            return;
-        }
-
-        var snapped = new EntityCoordinates(grid, _maps.GridTileToLocal(grid, grid.Comp, to).Position);
-        _xform.SetCoordinates(uid, xform, snapped, rotation, unanchor: false);
-
-        // Send the anchored state along with the move, as the engine's re-anchor does, so a client that unanchored
-        // it for any reason anchors it again.
-        DirtyField(uid, xform, nameof(TransformComponent.Anchored));
-
-        var ev = new ReAnchorEvent(uid, grid, grid, to, xform);
-        RaiseLocalEvent(uid, ref ev);
     }
 
     /// <summary>Turns a tile's texture with the selection, for tiles that can be turned.</summary>

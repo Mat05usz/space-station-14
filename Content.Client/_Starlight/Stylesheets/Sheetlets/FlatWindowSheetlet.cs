@@ -1,4 +1,5 @@
 using Content.Client._Starlight.UserInterface;
+using Content.Client._Starlight.UserInterface.Systems.PinWindow;
 using Content.Client.Stylesheets;
 using Content.Shared._Starlight.UserInterface;
 using Content.Client.Stylesheets.Sheetlets;
@@ -55,7 +56,7 @@ public sealed class FlatWindowSheetlet : Sheetlet<NanotrasenStylesheet>
                     .WithContentMargin(StyleBox.Margin.Left, 8)),
                 Panel(StyleClass.BackgroundPanelOpenRight, BackgroundBox(proto.Background, proto.Border)
                     .WithContentMargin(StyleBox.Margin.Right, 8)),
-                E<PanelContainer>().Class("BackgroundDark").Panel(FlatBox.Fill(proto.Background)),
+                E<PanelContainer>().Class("BackgroundDark").Panel(FlatBox.Fill(proto.Surface)),
             ]);
         }
 
@@ -63,7 +64,7 @@ public sealed class FlatWindowSheetlet : Sheetlet<NanotrasenStylesheet>
         {
             rules.Add(E<PanelContainer>()
                 .Class("BackgroundDark")
-                .Panel(FlatBox.Fill(sheet.SecondaryPalette.BackgroundDark)));
+                .Panel(FlatBox.Fill(proto.Background)));
         }
 
         if (proto.WindowBackground is {} windowBackground)
@@ -80,6 +81,8 @@ public sealed class FlatWindowSheetlet : Sheetlet<NanotrasenStylesheet>
             .. ChromeButton(PopOutExtensions.PopOutButtonStyleClass, proto.TextMuted, proto.Text),
             .. ChromeButton(StarlightStyleClass.WindowSidebarButton, proto.TextMuted, proto.Text),
             .. ChromeButton(FancyWindow.StyleClassWindowHelpButton, proto.TextMuted, proto.Text),
+            .. ChromeButton(PinWindowUIController.StyleClassPinButtonUnpinned, proto.TextMuted, proto.Text),
+            .. ChromeButton(PinWindowUIController.StyleClassPinButtonPinned, proto.TextMuted, proto.Text),
 
             E<Label>().Class("WindowFooterText").FontColor(proto.TextMuted),
         ]);

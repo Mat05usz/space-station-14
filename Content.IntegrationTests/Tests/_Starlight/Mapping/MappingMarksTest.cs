@@ -181,7 +181,7 @@ public sealed class MappingMarksTest : GameTest
 
     /// <summary>
     /// When <c>mergetouching</c> absorbs a grid, its marks move to the grid it's merged into, at the same place in
-    /// the world.
+    /// the world. Its cables come along too, rather than being cut.
     /// </summary>
     [Test]
     public async Task MergeKeepsTheAbsorbedGridsMarks()
@@ -194,6 +194,7 @@ public sealed class MappingMarksTest : GameTest
 
         EntityUid big = default;
         EntityUid small = default;
+        EntityUid cable = default;
         await Server.WaitPost(() =>
         {
             mapSys.CreateMap(out var mapId);
@@ -216,6 +217,9 @@ public sealed class MappingMarksTest : GameTest
             marks.AddMark(big, new MappingMark(new Vector2i(0, 0), new Vector2i(1, 1), MappingMarkKind.Boring));
             marks.AddMark(small, new MappingMark(new Vector2i(0, 0), new Vector2i(1, 1), MappingMarkKind.Boring));
             marks.CutMarksAt(small, new Vector2i(1, 1));
+
+            cable = SEntMan.SpawnEntity("CableHV", new EntityCoordinates(small, 0.5f, 0.5f));
+            Assert.That(SEntMan.GetComponent<TransformComponent>(cable).Anchored, Is.True);
         });
 
         await Server.WaitRunTicks(5);
@@ -237,6 +241,17 @@ public sealed class MappingMarksTest : GameTest
 
             var moved = SEntMan.GetComponent<MappingMarksComponent>(big).Marks.Single(mark => mark.Min == new Vector2i(4, 0));
             Assert.That(moved.Holes, Is.EquivalentTo(new[] { new Vector2i(5, 1) }), "The cut tile didn't move with the mark.");
+        });
+
+        // A cut cable is only deleted at the end of the tick.
+        await Server.WaitRunTicks(5);
+
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.Deleted(cable), Is.False, "The merge cut the cable.");
+            var xform = SEntMan.GetComponent<TransformComponent>(cable);
+            Assert.That(xform.ParentUid, Is.EqualTo(big));
+            Assert.That(xform.Anchored, Is.True);
         });
     }
 

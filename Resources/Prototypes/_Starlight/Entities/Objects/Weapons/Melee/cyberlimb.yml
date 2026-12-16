@@ -151,6 +151,7 @@
       range: 0.5
       energyConsumption: 50000
       disableDuration: 60
+      strength: 5 # Far Horizons
     - type: ItemToggle
       predictable: false
       soundActivate:
@@ -245,6 +246,9 @@
       prefixOn: on
       prefixOff: off
     - type: Appearance
+    - type: ESSparkOnItemToggle
+      count: 1
+      sparkPrototype: SLEffectSparksBaton
     - type: GenericVisualizer
       visuals:
         enum.ToggleableVisuals.Enabled:

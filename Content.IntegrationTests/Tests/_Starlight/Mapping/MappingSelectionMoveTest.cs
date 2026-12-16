@@ -4,6 +4,8 @@ using System.Linq;
 using Content.IntegrationTests.Fixtures;
 using Content.Server._Starlight.Mapping;
 using Content.Shared._Starlight.Mapping;
+using Content.Shared.Chemistry.Components;
+using Content.Shared.Fluids;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Map;
 using Robust.Shared.Map.Components;
@@ -69,6 +71,11 @@ public sealed class MappingSelectionMoveTest : GameTest
 
                 placed.Add((uid, tile));
             }
+
+            // Puddles delete themselves when unanchored for good.
+            var puddles = entMan.System<SharedPuddleSystem>();
+            Assert.That(puddles.TrySpillAt(new EntityCoordinates(gridUid, 0.5f, 0.5f), new Solution("Blood", 10), out var puddle), Is.True);
+            placed.Add((puddle, new Vector2i(0, 0)));
         });
 
         await Server.WaitRunTicks(5);

@@ -1,5 +1,10 @@
 # shared parent between aghosts, replay spectators and normal observers
 - type: !PartialOnly entity
+  id: Incorporeal
+  components:
+  - type: ExcludeFromBounceLighting
+
+- type: !PartialOnly entity
   id: MobObserverBase
   components:
   - type: LanguageSpeaker
@@ -8,6 +13,9 @@
   - type: ActiveInputMover
   - type: Speech # only adds speech bubble while typing
   - type: AntagImmune
+  - type: ActionGrant
+    actions:
+    - ActionToggleOwnGhostSprite
 
 # proto for player ghosts specifically
 - type: !PartialOnly entity
