@@ -32,6 +32,7 @@ public sealed partial class MappingScreen : InGameScreen
     private bool _decalCleanable;
 
     private bool _decalAuto;
+    private FloatSpinBox _decalRotationSpinBox = default!; // Starlight
 
     public override ChatBox ChatBox => GetWidget<ChatBox>()!;
 
@@ -59,6 +60,7 @@ public sealed partial class MappingScreen : InGameScreen
             HorizontalExpand = true
         };
         DecalSpinBoxContainer.AddChild(rotationSpinBox);
+        _decalRotationSpinBox = rotationSpinBox; // Starlight
 
         DecalColorPicker.OnColorChanged += OnDecalColorPicked;
         DecalPickerOpen.OnPressed += OnDecalPickerOpenPressed;
@@ -97,6 +99,9 @@ public sealed partial class MappingScreen : InGameScreen
         Pick.Texture.TexturePath = "/Textures/Interface/eyedropper.svg.png";
         Delete.Texture.TexturePath = "/Textures/Interface/eraser.svg.png";
         Select.Texture.TexturePath = "/Textures/Interface/VerbIcons/pickup.svg.192dpi.png"; // Starlight
+        Copy.Texture.TexturePath = "/Textures/Interface/VerbIcons/group.svg.192dpi.png"; // Starlight
+        Mark.Texture.TexturePath = "/Textures/Interface/VerbIcons/information.svg.192dpi.png"; // Starlight
+        ShowMarks.Texture.TexturePath = "/Textures/Interface/VerbIcons/examine.svg.192dpi.png"; // Starlight
         Flip.Texture.TexturePath = "/Textures/Interface/VerbIcons/rotate_cw.svg.192dpi.png";
         Flip.OnPressed += args => FlipSides();
     }
@@ -173,6 +178,28 @@ public sealed partial class MappingScreen : InGameScreen
         RefreshList();
     }
 
+    // Starlight begin: Pick from the right-click menu takes the picked decal's settings
+    /// <summary>
+    /// Sets the decal options to match <paramref name="decal"/>: its colour, rotation, z-index and whether it's
+    /// cleanable. Snapping is left as it is.
+    /// </summary>
+    public void SetDecalSettings(Decal decal)
+    {
+        _decalColor = decal.Color ?? Color.White;
+        _decalRotation = (float) decal.Angle.Degrees;
+        _decalZIndex = decal.ZIndex;
+        _decalCleanable = decal.Cleanable;
+
+        DecalColorPicker.Color = _decalColor;
+        _decalRotationSpinBox.Value = _decalRotation;
+        DecalZIndexSpinBox.OverrideValue(_decalZIndex);
+        DecalEnableCleanable.Pressed = _decalCleanable;
+
+        UpdateDecal();
+        RefreshList();
+    }
+    // Starlight end
+
     private void RefreshList()
     {
         foreach (var control in Prototypes.Children)
@@ -210,5 +237,7 @@ public sealed partial class MappingScreen : InGameScreen
         Pick.Pressed = Pick == except;
         Delete.Pressed = Delete == except;
         Select.Pressed = Select == except; // Starlight
+        Copy.Pressed = Copy == except; // Starlight
+        Mark.Pressed = Mark == except; // Starlight
     }
 }

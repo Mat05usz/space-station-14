@@ -83,6 +83,14 @@
                     <!-- Starlight: the Select tool -->
                     <mapping:MappingActionsButton Name="Select" Access="Public"
                                                   ToolTip="{Loc mapping-select-tooltip}" />
+                    <!-- Starlight: the Copy tool -->
+                    <mapping:MappingActionsButton Name="Copy" Access="Public"
+                                                  ToolTip="{Loc mapping-copy-tooltip}" />
+                    <!-- Starlight: the Mark tool, and whether marks are shown -->
+                    <mapping:MappingActionsButton Name="Mark" Access="Public"
+                                                  ToolTip="{Loc mapping-mark-tooltip}" />
+                    <mapping:MappingActionsButton Name="ShowMarks" Access="Public"
+                                                  ToolTip="{Loc mapping-show-marks-tooltip}" />
                     <mapping:MappingActionsButton Name="Flip" Access="Public" ToggleMode="False"/>
                 </BoxContainer>
             </PanelContainer>

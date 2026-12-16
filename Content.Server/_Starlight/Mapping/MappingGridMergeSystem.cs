@@ -15,6 +15,7 @@ public sealed partial class MappingGridMergeSystem : EntitySystem
 {
     [Dependency] private DecalSystem _decals = default!;
     [Dependency] private GridFixtureSystem _gridFixture = default!;
+    [Dependency] private MappingMarksSystem _marks = default!;
     [Dependency] private SharedMapSystem _maps = default!;
     [Dependency] private SharedTransformSystem _xform = default!;
 
@@ -95,7 +96,9 @@ public sealed partial class MappingGridMergeSystem : EntitySystem
 
     private void Merge(EntityUid keep, EntityUid absorb, Vector2i offset)
     {
-        // The engine's merge moves tiles and entities but not decals, which are deleted with the absorbed grid.
+        // The engine's merge moves tiles and entities but not decals or the editor's marks, which are deleted with the
+        // absorbed grid.
+        _marks.CopyMarks(absorb, keep, offset);
         _decalBuffer.Clear();
         if (TryComp(absorb, out DecalGridComponent? decalGrid))
         {

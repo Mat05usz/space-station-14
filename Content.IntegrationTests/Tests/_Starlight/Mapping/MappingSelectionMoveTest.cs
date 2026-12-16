@@ -239,6 +239,156 @@ public sealed class MappingSelectionMoveTest : GameTest
         });
     }
 
+    /// <summary>
+    /// The Copy tool: the originals stay as they were, and each copy is at its new tile, anchored if the original was,
+    /// with the original's data (here, a name) and seen by the client.
+    /// </summary>
+    [Test]
+    [TestCase(true, 0)]
+    [TestCase(true, 1)]
+    [TestCase(false, 0)]
+    [TestCase(false, 3)]
+    public async Task CopyKeepsOriginalsAndCopiesData(bool mapInit, int turns)
+    {
+        const string wallName = "copied wall";
+        var mapSys = SEntMan.System<SharedMapSystem>();
+        var xformSys = SEntMan.System<SharedTransformSystem>();
+        var metaSys = SEntMan.System<MetaDataSystem>();
+        var move = SEntMan.System<MappingSelectionMoveSystem>();
+        var tileDefs = Server.ResolveDependency<ITileDefinitionManager>();
+        var playerMan = Server.ResolveDependency<Robust.Server.Player.IPlayerManager>();
+
+        var min = new Vector2i(0, 0);
+        var max = new Vector2i(2, 2);
+        var pivot = new Vector2i(2, 2);
+        var offset = new Vector2i(3, 2);
+
+        EntityUid gridUid = default;
+        var placed = new List<(EntityUid Uid, string Proto, Vector2i Tile, bool Anchored)>();
+
+        await Server.WaitPost(() =>
+        {
+            mapSys.CreateMap(out var mapId, runMapInit: mapInit);
+            var grid = mapSys.CreateGridEntity(mapId);
+            gridUid = grid.Owner;
+
+            var plating = new Tile(tileDefs["Plating"].TileId);
+            for (var x = -Size; x < Size; x++)
+            for (var y = -Size; y < Size; y++)
+                mapSys.SetTile(grid, grid, new Vector2i(x, y), plating);
+
+            var spawns = new (string Proto, Vector2i Tile, bool Anchored)[]
+            {
+                (Wall, new Vector2i(1, 1), true),
+                (Cable, new Vector2i(2, 1), true),
+                (Cable, new Vector2i(2, 0), true),
+                ("Crowbar", new Vector2i(0, 0), false),
+            };
+
+            foreach (var (proto, tile, anchored) in spawns)
+            {
+                var uid = SEntMan.SpawnEntity(proto, new EntityCoordinates(gridUid, tile.X + 0.5f, tile.Y + 0.5f));
+                var xform = SEntMan.GetComponent<TransformComponent>(uid);
+                if (anchored && !xform.Anchored)
+                    xformSys.AnchorEntity((uid, xform));
+
+                placed.Add((uid, proto, tile, anchored));
+            }
+
+            metaSys.SetEntityName(placed[0].Uid, wallName);
+
+            var viewer = SEntMan.SpawnEntity(null, new EntityCoordinates(gridUid, 2.5f, 2.5f));
+            playerMan.SetAttachedEntity(ServerSession!, viewer);
+        });
+
+        await RunTicksSync(20);
+
+        var before = new HashSet<EntityUid>();
+        await Server.WaitPost(() =>
+        {
+            var children = SEntMan.GetComponent<TransformComponent>(gridUid).ChildEnumerator;
+            while (children.MoveNext(out var child))
+                before.Add(child);
+
+            move.CopySelection((gridUid, SEntMan.GetComponent<MapGridComponent>(gridUid)), min, max, offset, pivot, turns);
+        });
+
+        await RunTicksSync(20);
+
+        var copies = new List<(NetEntity Net, string Proto)>();
+        await Server.WaitAssertion(() =>
+        {
+            var grid = SEntMan.GetComponent<MapGridComponent>(gridUid);
+            using (Assert.EnterMultipleScope())
+            {
+                foreach (var (uid, proto, tile, anchored) in placed)
+                {
+                    Assert.That(SEntMan.Deleted(uid), Is.False, $"The original {proto} was deleted.");
+                    if (SEntMan.Deleted(uid))
+                        continue;
+
+                    var xform = SEntMan.GetComponent<TransformComponent>(uid);
+                    Assert.That(mapSys.TileIndicesFor(gridUid, grid, xform.Coordinates), Is.EqualTo(tile), $"The original {proto} moved.");
+                    Assert.That(xform.Anchored, Is.EqualTo(anchored), $"The original {proto}'s anchoring changed.");
+                    Assert.That(mapSys.GetTileRef(gridUid, grid, tile).Tile.IsEmpty, Is.False, "The original's tile was removed.");
+
+                    var expected = MappingSelectionTransform.Tile(tile, pivot, turns, offset);
+                    var copy = FindCopy(gridUid, grid, before, proto, expected);
+                    Assert.That(copy, Is.Not.Null, $"No copy of {proto} at {expected}.");
+                    if (copy is not { } copyUid)
+                        continue;
+
+                    var copyXform = SEntMan.GetComponent<TransformComponent>(copyUid);
+                    Assert.That(copyXform.ParentUid, Is.EqualTo(gridUid), $"The copy of {proto} isn't on the grid.");
+                    Assert.That(copyXform.Anchored, Is.EqualTo(anchored), $"The copy of {proto} isn't anchored as the original is.");
+                    Assert.That(SEntMan.GetComponent<MetaDataComponent>(copyUid).EntityLifeStage,
+                        Is.EqualTo(SEntMan.GetComponent<MetaDataComponent>(uid).EntityLifeStage),
+                        $"The copy of {proto} isn't initialised as the original is.");
+                    if (anchored)
+                        Assert.That(mapSys.GetAnchoredEntities(gridUid, grid, expected), Does.Contain(copyUid), $"The copy of {proto} isn't in its snap-grid cell.");
+
+                    copies.Add((SEntMan.GetNetEntity(copyUid), proto));
+                }
+
+                var wallCopy = FindCopy(gridUid, grid, before, Wall, MappingSelectionTransform.Tile(placed[0].Tile, pivot, turns, offset));
+                if (wallCopy != null)
+                    Assert.That(SEntMan.GetComponent<MetaDataComponent>(wallCopy.Value).EntityName, Is.EqualTo(wallName), "The copy didn't keep the original's name.");
+            }
+        });
+
+        await Client.WaitAssertion(() =>
+        {
+            using (Assert.EnterMultipleScope())
+            {
+                foreach (var (net, proto) in copies)
+                {
+                    var uid = CEntMan.GetEntity(net);
+                    Assert.That(CEntMan.EntityExists(uid), Is.True, $"Client: the copy of {proto} doesn't exist.");
+                }
+            }
+        });
+    }
+
+    /// <summary>A new entity of <paramref name="proto"/> on the grid at <paramref name="tile"/>.</summary>
+    private EntityUid? FindCopy(EntityUid gridUid, MapGridComponent grid, HashSet<EntityUid> before, string proto, Vector2i tile)
+    {
+        var mapSys = SEntMan.System<SharedMapSystem>();
+        var children = SEntMan.GetComponent<TransformComponent>(gridUid).ChildEnumerator;
+        while (children.MoveNext(out var child))
+        {
+            if (before.Contains(child) ||
+                SEntMan.GetComponent<MetaDataComponent>(child).EntityPrototype?.ID != proto ||
+                mapSys.TileIndicesFor(gridUid, grid, SEntMan.GetComponent<TransformComponent>(child).Coordinates) != tile)
+            {
+                continue;
+            }
+
+            return child;
+        }
+
+        return null;
+    }
+
     [Test]
     public void QuarterTurnIsClockwise()
     {

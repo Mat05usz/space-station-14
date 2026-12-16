@@ -92,7 +92,7 @@ namespace Content.Client.ContextMenu.UI
         /// <summary>
         ///     Given a list of entities, sort them into groups and them to a new entity menu.
         /// </summary>
-        public void OpenRootMenu(List<EntityUid> entities, UIRoot? uiRoot = null) // Starlight
+        public void OpenRootMenu(List<EntityUid> entities, UIRoot? uiRoot = null, IReadOnlyList<ContextMenuElement>? extraElements = null) // Starlight: uiRoot, extraElements
         {
             // close any old menus first.
             if (_context.RootMenu.Visible)
@@ -115,6 +115,13 @@ namespace Content.Client.ContextMenu.UI
                 StringComparison.CurrentCulture));
             Elements.Clear();
             AddToUI(orderedStates);
+
+            // Starlight: entries for things that aren't entities, after the entities (the mapping editor's tiles and decals)
+            if (extraElements != null)
+            {
+                foreach (var element in extraElements)
+                    _context.AddElement(_context.RootMenu, element);
+            }
 
             var box = UIBox2.FromDimensions(_userInterfaceManager.MousePositionScaled.Position, new Vector2(1, 1));
             _context.RootMenu.Open(box);

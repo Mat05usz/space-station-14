@@ -670,6 +670,12 @@ binds:
 - function: MappingToggleSelect
   type: State
   key: Num7
+- function: MappingToggleCopy
+  type: State
+  key: Num8
+- function: MappingToggleMark
+  type: State
+  key: Num9
 - function: MappingSelect
   type: State
   key: MouseLeft

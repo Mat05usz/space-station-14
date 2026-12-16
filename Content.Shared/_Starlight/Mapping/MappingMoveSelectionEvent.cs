@@ -3,9 +3,9 @@ using Robust.Shared.Serialization;
 namespace Content.Shared._Starlight.Mapping;
 
 /// <summary>
-/// Sent by the mapping editor's Select tool: moves everything in a rectangle of tiles on one grid (tiles, the
-/// entities parented to the grid there, and decals), turning it in quarter turns and shifting it by whole tiles.
-/// See <see cref="MappingSelectionTransform"/>.
+/// Sent by the mapping editor's Select and Copy tools: moves or copies everything in a rectangle of tiles on one grid
+/// (tiles, the entities parented to the grid there, and decals), turning it in quarter turns and shifting it by whole
+/// tiles. See <see cref="MappingSelectionTransform"/>.
 /// </summary>
 [Serializable, NetSerializable]
 public sealed class MappingMoveSelectionEvent : EntityEventArgs
@@ -30,7 +30,11 @@ public sealed class MappingMoveSelectionEvent : EntityEventArgs
     /// <summary>How many clockwise quarter turns to turn the selection.</summary>
     public int Turns;
 
-    public MappingMoveSelectionEvent(NetEntity grid, Vector2i min, Vector2i max, Vector2i offset, Vector2i pivot, int turns)
+    /// <summary>Copy the selection there instead of moving it, leaving the original where it is.</summary>
+    public bool Copy;
+
+    public MappingMoveSelectionEvent(NetEntity grid, Vector2i min, Vector2i max, Vector2i offset, Vector2i pivot, int turns,
+        bool copy = false)
     {
         Grid = grid;
         Min = min;
@@ -38,5 +42,6 @@ public sealed class MappingMoveSelectionEvent : EntityEventArgs
         Offset = offset;
         Pivot = pivot;
         Turns = turns;
+        Copy = copy;
     }
 }

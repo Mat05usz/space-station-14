@@ -14,7 +14,7 @@ using Robust.Shared.Prototypes;
 namespace Content.Client._Starlight.Mapping;
 
 /// <summary>
-/// Draws the Select tool: the rectangle while dragging, then a preview of the selection at the cursor while
+/// Draws the Select and Copy tools: the rectangle while dragging, then a preview of the selection at the cursor while
 /// moving it.
 /// </summary>
 public sealed partial class MappingSelectionOverlay : Robust.Client.Graphics.Overlay
@@ -57,6 +57,18 @@ public sealed partial class MappingSelectionOverlay : Robust.Client.Graphics.Ove
 
         _tool.Update(_eye.PixelToMap(_input.MouseScreenPosition));
 
+        // Dragged from space and not over a grid yet: show the area in world space.
+        if (_tool.SpaceDrag is { } spaceDrag)
+        {
+            if (spaceDrag.Map == args.MapId)
+            {
+                args.WorldHandle.DrawRect(spaceDrag.Area, SelectionFill);
+                args.WorldHandle.DrawRect(spaceDrag.Area, SelectionOutline, filled: false);
+            }
+
+            return;
+        }
+
         if (_tool.Phase == MappingSelectionTool.SelectionPhase.Idle ||
             !_entities.TryGetComponent(_tool.Grid, out MapGridComponent? grid) ||
             !_entities.TryGetComponent(_tool.Grid, out TransformComponent? gridXform) ||
@@ -85,7 +97,8 @@ public sealed partial class MappingSelectionOverlay : Robust.Client.Graphics.Ove
         var pivot = _tool.Pivot;
         var turns = _tool.Turns;
         var turnAngle = MappingSelectionTransform.TurnAngle(turns);
-        handle.DrawRect(bounds, VacatedFill);
+        if (!_tool.Copy) // A copy leaves the original where it is.
+            handle.DrawRect(bounds, VacatedFill);
 
         foreach (var (indices, tile) in _tool.Tiles)
         {

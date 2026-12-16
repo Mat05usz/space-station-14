@@ -9,9 +9,10 @@ using Robust.Shared.Map.Components;
 namespace Content.Client._Starlight.Mapping;
 
 /// <summary>
-/// The mapping editor's Select tool. Drag out a rectangle on a grid; on release, its contents follow the cursor
-/// (in whole tiles) until the next left click moves them there. The server does the move; this only keeps the
-/// selection and a snapshot of its contents for the preview.
+/// The mapping editor's Select and Copy tools. Drag out a rectangle on a grid; on release, its contents follow the
+/// cursor (in whole tiles) until the next left click moves them there. In <see cref="Copy"/> mode, each left click
+/// places a copy instead and keeps hold of the selection, so it can be placed again. The server does the work; this
+/// only keeps the selection and a snapshot of its contents for the preview.
 /// </summary>
 public sealed partial class MappingSelectionTool
 {
@@ -20,9 +21,8 @@ public sealed partial class MappingSelectionTool
     [Dependency] private IPlayerManager _player = default!;
 
     private readonly SharedMapSystem _maps;
+    private readonly MappingGridDrag _drag = new();
 
-    private Vector2i _start;
-    private Vector2i _end;
     private Vector2i _grab;
 
     public MappingSelectionTool()
@@ -43,14 +43,23 @@ public sealed partial class MappingSelectionTool
 
     public SelectionPhase Phase { get; private set; }
 
-    /// <summary>The grid the selection is on.</summary>
-    public EntityUid Grid { get; private set; }
+    /// <summary>Whether placing the selection copies it rather than moving it.</summary>
+    public bool Copy { get; set; }
+
+    /// <summary>The grid the selection is on. Invalid while a drag that started over space hasn't covered a grid.</summary>
+    public EntityUid Grid => _drag.Grid;
+
+    /// <summary>
+    /// While dragging from space without having covered a grid yet, the dragged area in world coordinates, so it can
+    /// still be drawn.
+    /// </summary>
+    public (MapId Map, Box2 Area)? SpaceDrag => Phase == SelectionPhase.Dragging ? _drag.SpaceArea : null;
 
     /// <summary>The selection's lower-left tile.</summary>
-    public Vector2i Min => Vector2i.ComponentMin(_start, _end);
+    public Vector2i Min => _drag.Min;
 
     /// <summary>The selection's upper-right tile, inclusive.</summary>
-    public Vector2i Max => Vector2i.ComponentMax(_start, _end);
+    public Vector2i Max => _drag.Max;
 
     /// <summary>While moving, how many tiles the selection has been moved from where it was picked up.</summary>
     public Vector2i Offset { get; private set; }
@@ -80,22 +89,21 @@ public sealed partial class MappingSelectionTool
         switch (Phase)
         {
             case SelectionPhase.Idle:
-                if (!_maps.TryFindGridAt(mouse, out var grid, out var gridComp))
-                    return;
-
-                Grid = grid;
-                _start = _end = _maps.WorldToTile(grid, gridComp, mouse.Position);
-                Phase = SelectionPhase.Dragging;
+                // Over space, the grid is picked once the drag covers one. Empty tiles are never moved anyway.
+                if (_drag.Begin(mouse))
+                    Phase = SelectionPhase.Dragging;
                 break;
             case SelectionPhase.Moving:
                 Update(mouse);
                 if ((Offset != Vector2i.Zero || Turns != 0) && !TooLarge && _entities.EntityExists(Grid))
                 {
                     _network.SendSystemNetworkMessage(
-                        new MappingMoveSelectionEvent(_entities.GetNetEntity(Grid), Min, Max, Offset, Pivot, Turns));
+                        new MappingMoveSelectionEvent(_entities.GetNetEntity(Grid), Min, Max, Offset, Pivot, Turns, Copy));
                 }
 
-                Reset();
+                // A copy can be placed again; a move is done.
+                if (!Copy)
+                    Reset();
                 break;
         }
     }
@@ -106,8 +114,15 @@ public sealed partial class MappingSelectionTool
             return;
 
         Update(mouse);
+        if (!_entities.HasComponent<MapGridComponent>(Grid))
+        {
+            // Dragged over nothing but space.
+            Reset();
+            return;
+        }
+
         Collect();
-        _grab = _end;
+        _grab = _drag.End;
         Offset = Vector2i.Zero;
         Turns = 0;
         Phase = SelectionPhase.Moving;
@@ -126,8 +141,15 @@ public sealed partial class MappingSelectionTool
     /// <summary>Follows the cursor: resizes the rectangle while dragging, moves the selection while moving.</summary>
     public void Update(MapCoordinates mouse)
     {
-        if (Phase == SelectionPhase.Idle)
-            return;
+        switch (Phase)
+        {
+            case SelectionPhase.Idle:
+                return;
+            case SelectionPhase.Dragging:
+                if (!_drag.Update(mouse))
+                    Reset();
+                return;
+        }
 
         if (!_entities.TryGetComponent(Grid, out MapGridComponent? grid) ||
             !_entities.TryGetComponent(Grid, out TransformComponent? xform))
@@ -136,14 +158,8 @@ public sealed partial class MappingSelectionTool
             return;
         }
 
-        if (mouse.MapId != xform.MapID)
-            return;
-
-        var tile = _maps.WorldToTile(Grid, grid, mouse.Position);
-        if (Phase == SelectionPhase.Dragging)
-            _end = tile;
-        else
-            Offset = tile - _grab;
+        if (mouse.MapId == xform.MapID)
+            Offset = _maps.WorldToTile(Grid, grid, mouse.Position) - _grab;
     }
 
     /// <summary>Drops the selection without moving anything. Returns false if there was nothing to drop.</summary>
@@ -159,6 +175,7 @@ public sealed partial class MappingSelectionTool
     public void Reset()
     {
         Phase = SelectionPhase.Idle;
+        _drag.Reset();
         Offset = Vector2i.Zero;
         Turns = 0;
         Tiles.Clear();

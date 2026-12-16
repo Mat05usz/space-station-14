@@ -66,8 +66,11 @@ public sealed partial class MappingState : GameplayStateBase
     /// <summary>Zoom factor applied per scroll-wheel notch.</summary>
     private const float ScrollZoomStep = 1.2f;
 
-    /// <summary>Furthest the scroll wheel zooms out (the zoom-out keybind steps by 1.5, so this is four of those).</summary>
-    private static readonly Vector2 ScrollMaxZoom = SharedContentEyeSystem.DefaultZoom * MathF.Pow(SharedContentEyeSystem.ZoomMod, 4);
+    /// <summary>
+    /// Furthest the scroll wheel zooms out: seven of the zoom-out keybind's 1.5 steps, about 17 times the normal view,
+    /// enough to see a whole station. The server sees as far, so all of it is sent.
+    /// </summary>
+    private static readonly Vector2 ScrollMaxZoom = SharedContentEyeSystem.DefaultZoom * MathF.Pow(SharedContentEyeSystem.ZoomMod, 7);
 
     private ContentEyeSystem _contentEye = default!;
     // Starlight end
@@ -80,6 +83,11 @@ public sealed partial class MappingState : GameplayStateBase
     private MappingCameraPanSystem _pan = default!; // Starlight: middle-mouse drag of the view
     private bool _eraserRemovesTiles; // Starlight: whether the active eraser is the Delete tool's
     private MappingSelectionTool _selection = default!; // Starlight: the Select tool
+    // Starlight begin: the Mark tool, and whether marks are shown
+    private MappingMarkTool _markTool = default!;
+    private bool _showMarks = true;
+    // Starlight end
+    private MappingContextMenuEntries _contextEntries = default!; // Starlight: tiles and decals in the right-click menu
 
     private DecalPlacementSystem _decal = default!;
     private SharedMapSystem _map = default!;
@@ -130,6 +138,8 @@ public sealed partial class MappingState : GameplayStateBase
         context.AddFunction(ContentKeyFunctions.MappingCancelEraseDecal);
         context.AddFunction(ContentKeyFunctions.MappingOpenContextMenu);
         context.AddFunction(MappingKeyFunctions.MappingToggleSelect); // Starlight
+        context.AddFunction(MappingKeyFunctions.MappingToggleCopy); // Starlight
+        context.AddFunction(MappingKeyFunctions.MappingToggleMark); // Starlight
         context.AddFunction(MappingKeyFunctions.MappingSelect); // Starlight
         context.AddFunction(MappingKeyFunctions.MappingPanCamera); // Starlight
 
@@ -143,6 +153,10 @@ public sealed partial class MappingState : GameplayStateBase
         Screen.Pick.OnPressed += OnPickPressed;
         Screen.Delete.OnPressed += OnDeletePressed;
         Screen.Select.OnPressed += OnSelectPressed; // Starlight
+        Screen.Copy.OnPressed += OnCopyPressed; // Starlight
+        Screen.Mark.OnPressed += OnMarkPressed; // Starlight
+        Screen.ShowMarks.OnToggled += OnShowMarksToggled; // Starlight
+        Screen.ShowMarks.Pressed = _showMarks; // Starlight
         Screen.EntityReplaceButton.OnToggled += OnEntityReplacePressed;
         Screen.EntityPlacementMode.OnItemSelected += OnEntityPlacementSelected;
         Screen.EraseEntityButton.OnToggled += OnEraseEntityPressed;
@@ -162,6 +176,8 @@ public sealed partial class MappingState : GameplayStateBase
             .Bind(ContentKeyFunctions.MappingOpenContextMenu, new PointerInputCmdHandler(HandleOpenContextMenu, outsidePrediction: true))
             // Starlight begin: the Select tool
             .Bind(MappingKeyFunctions.MappingToggleSelect, new PointerInputCmdHandler(HandleToggleSelect, outsidePrediction: true))
+            .Bind(MappingKeyFunctions.MappingToggleCopy, new PointerInputCmdHandler(HandleToggleCopy, outsidePrediction: true))
+            .Bind(MappingKeyFunctions.MappingToggleMark, new PointerInputCmdHandler(HandleToggleMark, outsidePrediction: true))
             .Bind(MappingKeyFunctions.MappingSelect, new PointerStateInputCmdHandler(HandleSelectDown, HandleSelectUp, outsidePrediction: true))
             // Starlight end
             // Starlight: runs just before the placement manager finishes a Ctrl+drag erase, to clear the tiles too
@@ -173,7 +189,9 @@ public sealed partial class MappingState : GameplayStateBase
         _overlays.AddOverlay(new MappingOverlay(this));
         // Starlight begin: the Select tool
         _selection = new MappingSelectionTool();
-        _overlays.AddOverlay(new MappingSelectionOverlay(_selection, () => State == CursorState.Select));
+        _overlays.AddOverlay(new MappingSelectionOverlay(_selection, () => IsSelecting));
+        _markTool = new MappingMarkTool();
+        _overlays.AddOverlay(new MappingMarksOverlay(_markTool, () => _showMarks, () => State == CursorState.Mark));
         // Starlight end
 
         _prototypeManager.PrototypesReloaded += OnPrototypesReloaded;
@@ -201,15 +219,23 @@ public sealed partial class MappingState : GameplayStateBase
 
     private bool HandleOpenContextMenu(in PointerInputCmdArgs args)
     {
-        // Starlight: right-click drops a selection the Select tool is holding
-        if (State == CursorState.Select && _selection.Cancel())
+        // Starlight: right-click drops a selection the Select or Copy tool is holding
+        if (IsSelecting && _selection.Cancel())
+            return true;
+
+        // Starlight: with the Mark tool, right-click stops a drag or cuts a tile out of the marks under the cursor
+        if (HandleMarkRightClick(args.Coordinates))
             return true;
 
         Deselect();
 
         var coords = _transform.ToMapCoordinates(args.Coordinates);
-        if (_verbs.TryGetEntityMenuEntities(coords, out var entities))
-            _entityMenuController.OpenRootMenu(entities);
+        // Starlight begin: the menu also lists the tile and decals under the cursor
+        _verbs.TryGetEntityMenuEntities(coords, out var entities);
+        var extra = _contextEntries.Build(coords);
+        if (entities != null || extra.Count > 0)
+            _entityMenuController.OpenRootMenu(entities ?? new List<EntityUid>(), extraElements: extra);
+        // Starlight end
 
         return true;
     }
@@ -227,6 +253,9 @@ public sealed partial class MappingState : GameplayStateBase
         Screen.Pick.OnPressed -= OnPickPressed;
         Screen.Delete.OnPressed -= OnDeletePressed;
         Screen.Select.OnPressed -= OnSelectPressed; // Starlight
+        Screen.Copy.OnPressed -= OnCopyPressed; // Starlight
+        Screen.Mark.OnPressed -= OnMarkPressed; // Starlight
+        Screen.ShowMarks.OnToggled -= OnShowMarksToggled; // Starlight
         Screen.EntityReplaceButton.OnToggled -= OnEntityReplacePressed;
         Screen.EntityPlacementMode.OnItemSelected -= OnEntityPlacementSelected;
         Screen.EraseEntityButton.OnToggled -= OnEraseEntityPressed;
@@ -250,12 +279,16 @@ public sealed partial class MappingState : GameplayStateBase
         context.RemoveFunction(ContentKeyFunctions.MappingCancelEraseDecal);
         context.RemoveFunction(ContentKeyFunctions.MappingOpenContextMenu);
         context.RemoveFunction(MappingKeyFunctions.MappingToggleSelect); // Starlight
+        context.RemoveFunction(MappingKeyFunctions.MappingToggleCopy); // Starlight
+        context.RemoveFunction(MappingKeyFunctions.MappingToggleMark); // Starlight
         context.RemoveFunction(MappingKeyFunctions.MappingSelect); // Starlight
         context.RemoveFunction(MappingKeyFunctions.MappingPanCamera); // Starlight
         _pan.Cancel(); // Starlight
+        _contextEntries.CloseEditWindow(); // Starlight
 
         _overlays.RemoveOverlay<MappingOverlay>();
         _overlays.RemoveOverlay<MappingSelectionOverlay>(); // Starlight
+        _overlays.RemoveOverlay<MappingMarksOverlay>(); // Starlight
         State = CursorState.None; // Starlight: don't come back to a half-finished selection
 
         base.Shutdown();
@@ -278,6 +311,7 @@ public sealed partial class MappingState : GameplayStateBase
         _transform = _entityManager.System<TransformSystem>();
         _verbs = _entityManager.System<VerbSystem>();
         _favouriteList = new MappingFavourites(); // Starlight
+        _contextEntries = new MappingContextMenuEntries(PickTile, PickDecal); // Starlight
         ReloadPrototypes();
     }
 
@@ -649,7 +683,7 @@ public sealed partial class MappingState : GameplayStateBase
         if (mapping.Prototype == null)
             return;
 
-        if (State == CursorState.Select) // Starlight: choosing something to place leaves the Select tool
+        if (IsSelecting) // Starlight: choosing something to place leaves the Select or Copy tool
             DisableSelect();
 
         var chain = new Stack<MappingPrototype>();
@@ -940,8 +974,15 @@ public sealed partial class MappingState : GameplayStateBase
         if (_pan.EndDrag())
             return true;
 
-        if (State == CursorState.Select && _selection.Rotate())
+        if (IsSelecting && _selection.Rotate())
             return true;
+
+        // With the Mark tool, a middle-click removes the marks under the cursor whole.
+        if (State == CursorState.Mark)
+        {
+            _markTool.RemoveAt(_transform.ToMapCoordinates(coords));
+            return true;
+        }
 
         if (_placement is PlacementManager { IsActive: true, Eraser: false } placement)
             placement.Rotate();
@@ -968,30 +1009,43 @@ public sealed partial class MappingState : GameplayStateBase
     }
     // Starlight end
 
-    // Starlight begin: the Select tool
+    // Starlight begin: the Select and Copy tools. Copy is the Select tool placing copies instead of moving.
+    /// <summary>Whether the Select or Copy tool is on.</summary>
+    private bool IsSelecting => State is CursorState.Select or CursorState.Copy;
+
     private void OnSelectPressed(ButtonEventArgs args)
     {
         if (args.Button.Pressed)
-            EnableSelect();
+            EnableSelect(copy: false);
         else
             DisableSelect();
     }
 
-    private void EnableSelect()
+    private void OnCopyPressed(ButtonEventArgs args)
     {
-        Screen.UnPressActionsExcept(Screen.Select);
+        if (args.Button.Pressed)
+            EnableSelect(copy: true);
+        else
+            DisableSelect();
+    }
+
+    private void EnableSelect(bool copy)
+    {
+        Screen.UnPressActionsExcept(copy ? Screen.Copy : Screen.Select);
         DisableEraser();
         Screen.EraseDecalButton.Pressed = false;
         Deselect();
         _selection.Reset();
-        State = CursorState.Select;
+        _selection.Copy = copy;
+        State = copy ? CursorState.Copy : CursorState.Select;
     }
 
     private void DisableSelect()
     {
         Screen.Select.Pressed = false;
+        Screen.Copy.Pressed = false;
         _selection.Reset();
-        if (State == CursorState.Select)
+        if (IsSelecting)
             State = CursorState.None;
     }
 
@@ -1000,14 +1054,31 @@ public sealed partial class MappingState : GameplayStateBase
         if (State == CursorState.Select)
             DisableSelect();
         else
-            EnableSelect();
+            EnableSelect(copy: false);
+
+        return true;
+    }
+
+    private bool HandleToggleCopy(in PointerInputCmdArgs args)
+    {
+        if (State == CursorState.Copy)
+            DisableSelect();
+        else
+            EnableSelect(copy: true);
 
         return true;
     }
 
     private bool HandleSelectDown(ICommonSession? session, EntityCoordinates coords, EntityUid uid)
     {
-        if (State != CursorState.Select)
+        // The Mark tool drags out its rectangle with the same button.
+        if (State == CursorState.Mark)
+        {
+            _markTool.MouseDown(_transform.ToMapCoordinates(coords));
+            return true;
+        }
+
+        if (!IsSelecting)
             return false;
 
         _selection.MouseDown(_transform.ToMapCoordinates(coords));
@@ -1016,7 +1087,13 @@ public sealed partial class MappingState : GameplayStateBase
 
     private bool HandleSelectUp(ICommonSession? session, EntityCoordinates coords, EntityUid uid)
     {
-        if (State != CursorState.Select)
+        if (State == CursorState.Mark)
+        {
+            _markTool.MouseUp(_transform.ToMapCoordinates(coords));
+            return true;
+        }
+
+        if (!IsSelecting)
             return false;
 
         _selection.MouseUp(_transform.ToMapCoordinates(coords));
@@ -1024,10 +1101,74 @@ public sealed partial class MappingState : GameplayStateBase
     }
     // Starlight end
 
+    // Starlight begin: the Mark tool, for notes such as "boring" over parts of the map
+    private void OnMarkPressed(ButtonEventArgs args)
+    {
+        if (args.Button.Pressed)
+            EnableMark();
+        else
+            DisableMark();
+    }
+
+    private void OnShowMarksToggled(ButtonToggledEventArgs args)
+    {
+        _showMarks = args.Pressed;
+    }
+
+    private void EnableMark()
+    {
+        Screen.UnPressActionsExcept(Screen.Mark);
+        DisableEraser();
+        Screen.EraseDecalButton.Pressed = false;
+        Deselect();
+        _selection.Reset();
+        _markTool.Reset();
+        State = CursorState.Mark;
+
+        // Marks being put down should be seen.
+        _showMarks = true;
+        Screen.ShowMarks.Pressed = true;
+    }
+
+    private void DisableMark()
+    {
+        Screen.Mark.Pressed = false;
+        _markTool.Reset();
+        if (State == CursorState.Mark)
+            State = CursorState.None;
+    }
+
+    private bool HandleToggleMark(in PointerInputCmdArgs args)
+    {
+        if (State == CursorState.Mark)
+            DisableMark();
+        else
+            EnableMark();
+
+        return true;
+    }
+
+    /// <summary>
+    /// With the Mark tool on, right-click stops a drag, or else cuts the tile under the cursor out of the marks over
+    /// it. Returns false if it did neither, so the click does what it otherwise would.
+    /// </summary>
+    private bool HandleMarkRightClick(EntityCoordinates coords)
+    {
+        if (State != CursorState.Mark)
+            return false;
+
+        return _markTool.Cancel() || _markTool.CutAt(_transform.ToMapCoordinates(coords));
+    }
+    // Starlight end
+
     private bool HandleMappingUnselect(in PointerInputCmdArgs args)
     {
-        // Starlight: right-click drops a selection the Select tool is holding
-        if (State == CursorState.Select && _selection.Cancel())
+        // Starlight: right-click drops a selection the Select or Copy tool is holding
+        if (IsSelecting && _selection.Cancel())
+            return true;
+
+        // Starlight: with the Mark tool, right-click stops a drag or cuts a tile out of the marks under the cursor
+        if (HandleMarkRightClick(args.Coordinates))
             return true;
 
         if (Screen.Prototypes.Selected is not { Prototype.Prototype: DecalPrototype })
@@ -1117,6 +1258,27 @@ public sealed partial class MappingState : GameplayStateBase
 
         return true;
     }
+
+    // Starlight begin: Pick from the right-click menu's tile and decal entries
+    private void PickTile(ContentTileDefinition tile)
+    {
+        if (_allPrototypesDict.TryGetValue(tile, out var button))
+            OnSelected(button);
+    }
+
+    /// <summary>Selects the decal's prototype for placing, with the decal's colour, rotation and settings.</summary>
+    private void PickDecal(Decal decal)
+    {
+        if (!_prototypeManager.TryIndex<DecalPrototype>(decal.Id, out var prototype) ||
+            !_allPrototypesDict.TryGetValue(prototype, out var button))
+        {
+            return;
+        }
+
+        OnSelected(button);
+        Screen.SetDecalSettings(decal);
+    }
+    // Starlight end
 
     private bool HandleEditorCancelPlace(ICommonSession? session, EntityCoordinates coords, EntityUid uid)
     {
@@ -1229,5 +1391,7 @@ public sealed partial class MappingState : GameplayStateBase
         Pick,
         Delete,
         Select, // Starlight
+        Copy, // Starlight
+        Mark, // Starlight
     }
 }

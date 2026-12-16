@@ -8,4 +8,7 @@ public enum OverlayZIndexes
     ThermalVisionEntityHighlight,
     ThermalVision,
     NullSpace,
+
+    /// <summary>The mapping editor's marks, above everything else in the world. Keep this the highest.</summary>
+    MappingMarks = int.MaxValue,
 }
